@@ -1,59 +1,213 @@
+// ==========================================
+// LOAD ENVIRONMENT VARIABLES
+// ==========================================
 
 require('dotenv').config();
+
+
+// ==========================================
+// IMPORT PACKAGES
+// ==========================================
 
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
 
-// Import Student Routes
+
+// ==========================================
+// IMPORT ROUTES
+// ==========================================
+
 const studentRoutes = require('./routes/studentRoutes');
+const authRoutes = require('./routes/authRoutes');
+const contactRoutes = require('./routes/contactRoutes');
 
-// Create Express App
+
+// ==========================================
+// CREATE EXPRESS APP
+// ==========================================
+
 const app = express();
 
-// Middleware
-app.use(cors());
-app.use(express.json());
 
-// Health Check
-app.get('/health', (req, res) => {
-    res.status(200).json({
-        status: 'ok'
-    });
+// ==========================================
+// SECURITY MIDDLEWARE
+// ==========================================
+
+app.use(helmet());
+
+
+// ==========================================
+// CORS CONFIGURATION
+// ==========================================
+
+const allowedOrigins = (
+    process.env.CORS_ORIGIN ||
+    'http://localhost:3000,http://localhost:5173'
+).split(',').map(origin => origin.trim());
+
+app.use(cors({
+    origin: (origin, callback) => {
+
+        if (!origin || allowedOrigins.includes(origin)) {
+            return callback(null, true);
+        }
+
+        return callback(new Error('Not allowed by CORS'));
+    },
+
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+
+    allowedHeaders: ['Content-Type', 'Authorization']
+}));
+
+
+// ==========================================
+// BODY PARSER
+// ==========================================
+
+app.use(express.json({
+    limit: '10kb'
+}));
+
+
+// ==========================================
+// RATE LIMITING
+// ==========================================
+
+const apiLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 100,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+
+    message: {
+        success: false,
+        message: 'Too many requests. Please try again later.'
+    }
 });
 
-// Student API Routes
+
+// Authentication rate limiter
+const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+
+    message: {
+        success: false,
+        message: 'Too many authentication attempts. Please try again later.'
+    }
+});
+
+
+// ==========================================
+// HEALTH CHECK
+// ==========================================
+
+app.get('/health', (req, res) => {
+
+    res.status(200).json({
+        success: true,
+        status: 'ok',
+        message: 'Server is healthy'
+    });
+
+});
+
+
+// ==========================================
+// API ROUTES
+// ==========================================
+
+// General API rate limiting
+app.use('/api', apiLimiter);
+
+
+// Authentication routes
+app.use('/api/auth', authLimiter, authRoutes);
+
+
+// Student routes (JWT protected)
 app.use('/api/students', studentRoutes);
 
-// Default Route
+
+// Public contact routes (no JWT required)
+app.use('/api/contact', contactRoutes);
+
+
+// ==========================================
+// DEFAULT ROUTE
+// ==========================================
+
 app.get('/', (req, res) => {
+
     res.send('Student API is running successfully!');
+
 });
 
-// Handle Unknown Routes
+
+// ==========================================
+// HANDLE UNKNOWN ROUTES
+// ==========================================
+
 app.use((req, res) => {
+
     res.status(404).json({
         success: false,
         message: 'Route not found'
     });
+
 });
 
-// Error Handling Middleware
+
+// ==========================================
+// GLOBAL ERROR HANDLER
+// ==========================================
+
 app.use((err, req, res, next) => {
-    console.error(err.stack);
+
+    console.error('Server Error:', err.message);
+
+    if (err.message === 'Not allowed by CORS') {
+
+        return res.status(403).json({
+            success: false,
+            message: 'Origin not allowed'
+        });
+
+    }
 
     res.status(err.status || 500).json({
         success: false,
-        message: err.message || 'Internal Server Error'
+        message: 'Something went wrong'
     });
+
 });
 
-// Server Port
+
+// ==========================================
+// SERVER PORT
+// ==========================================
+
 const PORT = process.env.PORT || 3001;
 
-// Connect MongoDB and Start Server
+
+// ==========================================
+// CONNECT DATABASE AND START SERVER
+// ==========================================
+
 const startServer = async () => {
+
     try {
+
+        if (!process.env.MONGO_URI) {
+            throw new Error('MONGO_URI is missing in .env');
+        }
+
         await mongoose.connect(process.env.MONGO_URI);
 
         console.log('MongoDB connected successfully');
@@ -63,9 +217,18 @@ const startServer = async () => {
         });
 
     } catch (error) {
-        console.error('MongoDB connection failed:', error.message);
+
+        console.error('Server startup failed:', error.message);
+
         process.exit(1);
+
     }
+
 };
+
+
+// ==========================================
+// START APPLICATION
+// ==========================================
 
 startServer();
