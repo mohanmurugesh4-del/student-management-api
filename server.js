@@ -30,7 +30,7 @@ const contactRoutes = require('./routes/contactRoutes');
 // ==========================================
 
 const app = express();
-
+app.set('trust proxy', 1);
 
 // ==========================================
 // SECURITY MIDDLEWARE
