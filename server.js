@@ -37,7 +37,17 @@ app.set('trust proxy', 1);
 // ==========================================
 
 app.use(helmet());
-
+// RATE LIMITING
+app.use(rateLimit({
+    windowMs: 15 * 60 * 1000, // 15 minutes
+    limit: 100,               // Maximum 100 requests
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: {
+        success: false,
+        message: 'Too many requests. Please try again later.'
+    }
+}));
 
 // ==========================================
 // CORS CONFIGURATION
@@ -45,23 +55,9 @@ app.use(helmet());
 
 const allowedOrigins = (
     process.env.CORS_ORIGIN ||
-    'http://localhost:3000,http://localhost:5173'
+    'https://mohanmurugesh4-del.github.io,https://student-management-frontend-rq08.onrender.com,http://localhost:5500,http://127.0.0.1:5500,http://localhost:3000,http://localhost:5173'
 ).split(',').map(origin => origin.trim());
 
-app.use(cors({
-    origin: (origin, callback) => {
-
-        if (!origin || allowedOrigins.includes(origin)) {
-            return callback(null, true);
-        }
-
-        return callback(new Error('Not allowed by CORS'));
-    },
-
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-
-    allowedHeaders: ['Content-Type', 'Authorization']
-}));
 
 
 // ==========================================
@@ -163,7 +159,6 @@ app.use((req, res) => {
 
 });
 
-
 // ==========================================
 // GLOBAL ERROR HANDLER
 // ==========================================
@@ -172,22 +167,31 @@ app.use((err, req, res, next) => {
 
     console.error('Server Error:', err.message);
 
+    // CORS Error
     if (err.message === 'Not allowed by CORS') {
-
         return res.status(403).json({
             success: false,
             message: 'Origin not allowed'
         });
-
     }
 
+    // Handle invalid JSON
+    if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+        return res.status(400).json({
+            success: false,
+            message: 'Invalid JSON format'
+        });
+    }
+
+    // General Server Error
     res.status(err.status || 500).json({
         success: false,
-        message: 'Something went wrong'
+        message: err.status && err.status < 500
+            ? err.message
+            : 'Something went wrong'
     });
 
 });
-
 
 // ==========================================
 // SERVER PORT
